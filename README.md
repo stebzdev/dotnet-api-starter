@@ -8,6 +8,9 @@ The project provides a ready-to-use foundation based on .NET, Clean Architecture
 
 It is intended to reduce the amount of infrastructure and cross-cutting setup required when starting a new backend project.
 
+Want to try the starter without building the source code? See the
+[Quick start with Docker Compose](#quick-start-with-docker-compose) guide.
+
 ## Project goals
 
 The starter aims to provide a practical foundation for .NET backend applications with:
@@ -36,7 +39,7 @@ The starter aims to provide a practical foundation for .NET backend applications
 - Shared build configuration through `Directory.Build.props`
 - NuGet Central Package Management
 - Shared MSBuild configuration
-- EditorConfig through `Directory.Packages.props`
+- Repository-wide code style and formatting through `.editorconfig`
 
 The project intentionally avoids introducing abstractions that do not provide a concrete benefit.
 
@@ -113,6 +116,219 @@ GET  /api/sample-items/{id}
 The example feature is intentionally simple and can be removed when starting a real project.
 
 Its purpose is to provide an executable reference for implementing new features.
+
+## Quick start with Docker Compose
+
+The starter can be run as a standalone demo environment using Docker Compose
+and prebuilt container images from GitHub Container Registry (GHCR). No
+repository clone, .NET SDK, Visual Studio or .NET Aspire installation is
+required when the published images are accessible.
+
+### Prerequisites
+
+- Docker with Docker Compose v2 support (for example, Docker Desktop)
+- Internet access to download the container images
+- The [docker-compose.yml](docker-compose.yml) file from this repository
+
+Download the Compose file into a local directory, for example `StarterDemo`.
+Make sure Docker is running and the required host ports are available. Do not
+run Starter and Finaura, or the Aspire and Docker Compose environments, at the
+same time if they use the same host ports.
+
+Public GHCR images can be pulled anonymously. If the Starter packages are
+private, authenticate to GHCR with an account that has package read access
+before pulling the images.
+
+### 1. Start the application
+
+Open a terminal in the directory containing the Compose file and run:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Docker Compose creates the network and named volumes, starts the infrastructure
+services, initializes the Keycloak realm on first startup and applies the
+database migrations before starting the API.
+
+Check the status of the containers:
+
+```bash
+docker compose ps -a
+```
+
+The `starter-migrations` container is expected to exit with code `0` after
+successfully applying the migrations. Allow Keycloak to finish initializing
+before attempting to authenticate.
+
+### 2. Access the application
+
+| Service | URL |
+| --- | --- |
+| Scalar API documentation | [http://localhost:8081/scalar/v1](http://localhost:8081/scalar/v1) |
+| OpenAPI document | [http://localhost:8081/openapi/v1.json](http://localhost:8081/openapi/v1.json) |
+| Keycloak Admin Console | [http://localhost:8080/admin/](http://localhost:8080/admin/) |
+| Seq | [http://localhost:5341](http://localhost:5341) |
+
+PostgreSQL and Redis are also accessible from the host at `localhost:5432`
+and `localhost:6379`, respectively. All published service ports are bound to
+the local loopback interface.
+
+### 3. Authenticate through Scalar
+
+Open [Scalar](http://localhost:8081/scalar/v1) and follow these steps:
+
+1. Open the authentication section and select the `authorizationCode` tab.
+2. Enter `Starter-api` as the client ID, if requested.
+3. Start the authorization flow and sign in through the Keycloak login page
+   in the `Starter` realm using one of the demo accounts below.
+
+| Username | Password | Application role |
+| --- | --- | --- |
+| `starter.admin` | `starter.admin` | Admin |
+| `starter.user` | `starter.user` | User |
+
+To switch between demo users:
+
+1. Remove the current authorization in Scalar.
+2. [Sign out of the Keycloak session](http://localhost:8080/realms/Starter/protocol/openid-connect/logout)
+   and confirm the logout if prompted.
+3. Return to Scalar, select the `authorizationCode` tab and authenticate using
+   another demo account.
+
+This prevents Keycloak from automatically reusing the previous Single Sign-On
+(SSO) session. Alternatively, use separate browser profiles to maintain
+independent sessions for different users.
+
+The Keycloak Admin Console uses separate bootstrap administrator credentials
+(`admin` / `admin`). Access to the Admin Console is not required for the
+sample API flow.
+
+All these credentials are intended exclusively for local development and
+demonstration.
+
+### 4. Test the SampleItem feature
+
+The following operations can be executed directly from Scalar.
+
+#### Create a sample item
+
+Authenticate with a demo account authorized by the create endpoint's policy.
+Start with `starter.admin`.
+
+```http
+POST /api/sample-items
+```
+
+Example request:
+
+```json
+{
+  "name": "Sample Item",
+  "code": "SAMPLE-001"
+}
+```
+
+Save the identifier returned by the API. If repeating the demo without
+resetting the database, use a unique code for the new item.
+
+#### Retrieve the sample item
+
+```http
+GET /api/sample-items/{id}
+```
+
+Replace `{id}` with the identifier returned by the create operation and execute
+the request. Verify that the returned item matches the values supplied when
+creating it.
+
+Execute the GET request again to demonstrate cached reads through HybridCache.
+The retrieval use case uses the local memory cache and Redis, with PostgreSQL
+as the source of data when a cache entry is not available.
+
+```text
+HTTP request
+    |
+    v
+HybridCache
+    |
+    +---- L1 memory
+    |
+    +---- Redis
+    |
+    +---- PostgreSQL on cache miss
+```
+
+#### Test authentication and authorization
+
+Remove the authorization in Scalar and call a protected endpoint to verify that
+an unauthenticated request is rejected (`401 Unauthorized`). Then switch between
+the two demo accounts and exercise the create endpoint to verify the configured
+role-based authorization policy. An authenticated user who does not satisfy the
+required policy receives `403 Forbidden`.
+
+### 5. Verify observability
+
+Open [Seq](http://localhost:5341) to inspect structured application logs and
+distributed traces, including API requests, database operations and cache
+operations when applicable.
+
+Container logs can also be inspected directly:
+
+```bash
+docker compose logs -f starter-api
+```
+
+Use `Ctrl+C` to stop following the logs without stopping the application.
+
+### 6. Stop and restart the application
+
+To stop and remove the containers while keeping the named volumes:
+
+```bash
+docker compose down
+```
+
+PostgreSQL data, Keycloak runtime configuration and Seq events are retained.
+Redis cache entries are not guaranteed to survive container recreation, as
+Redis does not use a named persistent volume in this setup.
+
+To restart with the existing data:
+
+```bash
+docker compose up -d
+```
+
+To update to the latest published container images, download the latest
+Compose file and run:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+An existing Keycloak realm is not automatically overwritten by the bootstrap
+import when the Keycloak image is updated.
+
+### 7. Reset the demo environment
+
+To repeat the demonstration with a completely fresh environment, run the
+following commands from the demo directory:
+
+```bash
+docker compose down -v
+docker compose up -d
+```
+
+> **Warning:** `docker compose down -v` permanently removes the named volumes
+> belonging to the current Compose project, including PostgreSQL data,
+> Keycloak configuration and Seq events. Use it only when the existing demo
+> data is no longer needed.
+
+The Docker Compose environment is designed for local development, testing and
+demonstration, not for production use. See [Docker Compose](#docker-compose)
+for additional technical details.
 
 ## Application layer
 
@@ -219,6 +435,11 @@ Client: Starter-api
 ```
 
 The realm configuration is versioned in the repository and packaged into a dedicated Keycloak container image.
+
+The bootstrap realm includes two demo accounts (`starter.admin` and
+`starter.user`) with the `Admin` and `User` roles, respectively. See
+[Authenticate through Scalar](#3-authenticate-through-scalar) for local login
+and user switching instructions.
 
 Generated signing and encryption key material is not stored in source control.
 
@@ -339,11 +560,58 @@ The Compose environment includes:
 - database migrations
 - Starter API
 
-Database migrations run in a dedicated one-shot container before the API starts.
+Database migrations run in a dedicated one-shot container. The API starts
+only after the migration container completes successfully.
 
-The Keycloak image contains the versioned Starter realm configuration.
+The Starter-specific Keycloak image contains the versioned realm bootstrap
+configuration. The realm is initialized on first startup; existing realm data
+is retained in the named Keycloak volume and is not automatically overwritten
+when a new image is pulled.
 
-Container images can be published to GitHub Container Registry.
+The `Starter-api` client supports Scalar authentication in both local
+environments:
+
+| Environment | Valid redirect URI | Web origin |
+| --- | --- | --- |
+| .NET Aspire | `https://localhost:7055/scalar/v1` | `https://localhost:7055` |
+| Docker Compose | `http://localhost:8081/scalar/v1` | `http://localhost:8081` |
+
+The Compose configuration supplies the public Keycloak authority and issuer
+using `http://localhost:8080`, while the API connects to Keycloak internally
+through `http://keycloak:8080`.
+
+Seq is configured for unauthenticated local development on first startup.
+Its web interface is exposed at `http://localhost:5341` (mapped to port `80`
+inside the Seq container). The API exports OpenTelemetry data using the
+following environment variables:
+
+```yaml
+OTEL_EXPORTER_OTLP_ENDPOINT: "http://seq:5341/ingest/otlp"
+OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+```
+
+The API uses the internal Compose network to communicate with Seq, PostgreSQL,
+Redis and Keycloak. Published host ports are bound to `127.0.0.1`.
+
+The named volumes `starter-postgres-data`, `starter-keycloak-data` and
+`starter-seq-data` preserve database data, realm state and Seq events across
+container recreation.
+
+The Compose file references the following container images in GitHub Container
+Registry:
+
+```text
+ghcr.io/stebzdev/dotnet-api-starter-api:latest
+ghcr.io/stebzdev/dotnet-api-starter-migrations:latest
+ghcr.io/stebzdev/dotnet-api-starter-keycloak:latest
+```
+
+The local configuration uses known development credentials and is not intended
+for production. A real deployment requires appropriate secret management, TLS,
+authentication for infrastructure services and environment-specific hardening.
+
+For startup and demonstration instructions, see
+[Quick start with Docker Compose](#quick-start-with-docker-compose).
 
 ## Testing strategy
 
@@ -522,62 +790,6 @@ dotnet run --project src/Starter.AppHost
 ```
 
 Aspire will start the required local resources and expose the Aspire Dashboard.
-
-## Running with Docker Compose
-
-Start the containerized environment with:
-
-```bash
-docker compose up -d
-```
-
-The default local endpoints are:
-
-```text
-API       http://localhost:8081
-Keycloak  http://localhost:8080
-Seq       http://localhost:5341
-```
-
-The PostgreSQL and Redis services are also exposed locally for development.
-
-## Example API flow
-
-After obtaining a valid access token, a sample item can be created with:
-
-```http
-POST /api/sample-items
-```
-
-Example request:
-
-```json
-{
-  "name": "Sample Item",
-  "code": "SAMPLE-001"
-}
-```
-
-The created item can then be retrieved with:
-
-```http
-GET /api/sample-items/{id}
-```
-
-The GET use case demonstrates:
-
-```text
-HTTP request
-    |
-    v
-HybridCache
-    |
-    +---- L1 memory
-    |
-    +---- Redis
-    |
-    +---- PostgreSQL on cache miss
-```
 
 ## Using the starter for a new project
 

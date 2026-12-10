@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - starter-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -18,7 +18,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -29,8 +29,9 @@ services:
     image: datalust/seq:2025.2
     environment:
       ACCEPT_EULA: "Y"
+      SEQ_FIRSTRUN_NOAUTHENTICATION: "true"
     ports:
-      - "5341:5341"
+      - "127.0.0.1:5341:80"
     volumes:
       - starter-seq-data:/data
 
@@ -41,7 +42,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - starter-keycloak-data:/opt/keycloak/data
 
@@ -56,20 +57,21 @@ services:
   starter-api:
     image: ghcr.io/stebzdev/dotnet-api-starter-api:latest
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
 
       ConnectionStrings__StarterDb: "Host=postgres;Port=5432;Database=Starter;Username=postgres;Password=postgres"
       ConnectionStrings__cache: "redis:6379"
 
-      Aspire__Seq__ServerUrl: "http://seq:5341"
-
+      Keycloak__Authority: "http://localhost:8080"
       Keycloak__Realm: Starter
       Keycloak__Audience: Starter-api
       Keycloak__Issuer: "http://localhost:8080/realms/Starter"
-
       services__keycloak__http__0: "http://keycloak:8080"
+
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://seq:5341/ingest/otlp"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
 
     depends_on:
       starter-migrations:

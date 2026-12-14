@@ -36,6 +36,7 @@ The starter aims to provide a practical foundation for .NET backend applications
 - Static analysis with SonarQube Cloud
 - GitHub Actions CI
 - Container image publication to GitHub Container Registry
+- Versioned Docker image releases through GitHub Actions
 - Shared build configuration through `Directory.Build.props`
 - NuGet Central Package Management
 - Shared MSBuild configuration
@@ -141,6 +142,11 @@ before pulling the images.
 
 ### 1. Start the application
 
+By default, Docker Compose uses the `latest` tag for all three Starter
+images. To run a specific published release instead, see
+[Run a specific release](#run-a-specific-release) before starting the
+environment.
+
 Open a terminal in the directory containing the Compose file and run:
 
 ```bash
@@ -161,6 +167,53 @@ docker compose ps -a
 The `starter-migrations` container is expected to exit with code `0` after
 successfully applying the migrations. Allow Keycloak to finish initializing
 before attempting to authenticate.
+
+#### Run a specific release
+
+To run a stable release rather than the latest development images, select a
+published version from the
+[GitHub Releases](https://github.com/stebzdev/dotnet-api-starter/releases)
+page and download the `docker-compose.yml` file from the corresponding Git
+tag. This keeps the Compose configuration aligned with the selected release.
+
+Set `STARTER_VERSION` to the Docker image version, without the `v` prefix.
+For example, for release `v1.0.0`, create a `.env` file alongside the Compose
+file containing:
+
+```dotenv
+STARTER_VERSION=1.0.0
+```
+
+Alternatively, set the variable in the current terminal:
+
+PowerShell:
+
+```powershell
+$env:STARTER_VERSION = "1.0.0"
+```
+
+Bash:
+
+```bash
+export STARTER_VERSION=1.0.0
+```
+
+Use either method. A variable set in the current shell takes precedence over
+the value in the `.env` file.
+
+Check the resolved image references before starting the application:
+
+```bash
+docker compose config --images
+docker compose pull
+docker compose up -d
+```
+
+The API, migrations and Keycloak images all use the same selected version.
+The infrastructure images (PostgreSQL, Redis and Seq) continue to use the
+tags defined in the Compose file.
+
+The example assumes that version `1.0.0` has been published successfully.
 
 ### 2. Access the application
 
@@ -300,16 +353,24 @@ To restart with the existing data:
 docker compose up -d
 ```
 
-To update to the latest published container images, download the latest
-Compose file and run:
+To update the container images, use the Compose file matching the desired
+release and set `STARTER_VERSION` accordingly. To return to the latest
+development images, use the Compose file from `main` and remove the
+`STARTER_VERSION` setting from the `.env` file and the current shell, if set.
+
+Then check the selected images and recreate the containers as needed:
 
 ```bash
+docker compose config --images
 docker compose pull
 docker compose up -d
 ```
 
 An existing Keycloak realm is not automatically overwritten by the bootstrap
-import when the Keycloak image is updated.
+import when the Keycloak image is updated. Existing database data and schema
+are also retained; switching to an older application version does not
+automatically roll back database migrations. Use a separate demo environment
+or fresh volumes when testing incompatible versions.
 
 ### 7. Reset the demo environment
 
@@ -600,11 +661,24 @@ container recreation.
 The Compose file references the following container images in GitHub Container
 Registry:
 
-```text
-ghcr.io/stebzdev/dotnet-api-starter-api:latest
-ghcr.io/stebzdev/dotnet-api-starter-migrations:latest
-ghcr.io/stebzdev/dotnet-api-starter-keycloak:latest
+```yaml
+services:
+  starter-api:
+    image: ghcr.io/stebzdev/dotnet-api-starter-api:${STARTER_VERSION:-latest}
+  starter-migrations:
+    image: ghcr.io/stebzdev/dotnet-api-starter-migrations:${STARTER_VERSION:-latest}
+  keycloak:
+    image: ghcr.io/stebzdev/dotnet-api-starter-keycloak:${STARTER_VERSION:-latest}
 ```
+
+The `STARTER_VERSION` environment variable selects a common image tag for
+all three Starter images. If it is unset or empty, Docker Compose uses
+`latest`. For versioned deployments, use the Compose file from the matching
+release and specify its version explicitly.
+
+See [Run a specific release](#run-a-specific-release) for usage examples and
+[CI and release management](#ci-and-release-management) for the image
+publication process.
 
 The local configuration uses known development credentials and is not intended
 for production. A real deployment requires appropriate secret management, TLS,
@@ -695,6 +769,82 @@ Compiler warnings are treated as errors.
 Test coverage is collected automatically and reported to SonarQube Cloud.
 
 Generated and orchestration-focused code such as migrations, AppHost and ServiceDefaults can be excluded from coverage metrics.
+
+## CI and release management
+
+The repository separates continuous integration from versioned Docker image
+publication using two GitHub Actions workflows:
+
+| Workflow | Trigger | Purpose |
+| --- | --- | --- |
+| `ci.yml` | Push or pull request targeting `main` | Build, test and analyse the application; build Docker images and publish them on pushes to `main` |
+| `release.yml` | Push of a Git tag matching `v*` | Publish versioned tags for existing Docker images |
+
+### Continuous integration
+
+After a successful CI run on `main`, the API, migrations and Keycloak images
+are published to GHCR with the following tags:
+
+| Image tag | Purpose |
+| --- | --- |
+| `latest` | Latest successfully published development image |
+| `sha-<commit-sha>` | Image associated with a specific Git commit |
+
+The commit-specific tag uses the full Git commit SHA, allowing the release
+workflow to identify the images produced for the exact commit being released.
+
+### Versioned Docker images
+
+The release workflow follows a build-once approach: it reuses images already
+produced by CI rather than rebuilding the application.
+
+When a Git tag such as `v1.0.0` is pushed, the workflow:
+
+1. Checks out the commit associated with the Git tag.
+2. Resolves the release version (`1.0.0`) and the full commit SHA.
+3. Verifies that all three source images tagged `sha-<commit-sha>` exist in GHCR.
+4. Publishes the corresponding versioned image tags using
+   `docker buildx imagetools create`.
+
+For release `v1.0.0`, the resulting image references are:
+
+```text
+ghcr.io/stebzdev/dotnet-api-starter-api:1.0.0
+ghcr.io/stebzdev/dotnet-api-starter-migrations:1.0.0
+ghcr.io/stebzdev/dotnet-api-starter-keycloak:1.0.0
+```
+
+The release workflow does not modify the `latest` tags. Versioned tags should
+not be overwritten after publication.
+
+### Publishing a new release
+
+1. Commit and push the changes to `main`.
+2. Verify that CI has completed successfully for the commit to be released,
+   including publication of all three Docker images.
+3. Create and push an annotated Git tag for that commit (assuming the local
+   checkout is on the verified commit):
+
+   ```bash
+   git tag -a v1.0.0 -m "Release v1.0.0"
+   git push origin v1.0.0
+   ```
+
+4. Verify that the `release.yml` workflow completes successfully.
+5. Create a GitHub Release from the existing Git tag and publish the release
+   notes.
+6. Verify that the versioned images can be started using Docker Compose with
+   `STARTER_VERSION=1.0.0`.
+
+The Git tag triggers the Docker image release workflow but does not create a
+GitHub Release automatically. The GitHub Release is published separately
+after the image publication succeeds.
+
+The CI and release workflows are independent. If the Git tag is pushed before
+CI has published the commit-specific images, the verification step fails.
+After CI succeeds, the failed release workflow can be rerun without creating
+a new Git tag. If publication fails partway through, verify all three image
+tags and rerun the workflow before announcing the release.
 
 ## Shared build, package and code style configuration
 
@@ -800,7 +950,7 @@ When starting a new application:
 3. Update the database name and connection strings.
 4. Rename the Keycloak realm and client.
 5. Replace the sample authorization policies and roles.
-6. Update Docker image names.
+6. Update Docker image names in the CI and release workflows and Docker Compose, including the version-selection variable if renamed.
 7. Configure the SonarQube project.
 8. Configure repository secrets used by CI.
 9. Update this README with the new project's domain and purpose.

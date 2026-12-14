@@ -36,7 +36,7 @@ services:
       - starter-seq-data:/data
 
   keycloak:
-    image: ghcr.io/stebzdev/dotnet-api-starter-keycloak:latest
+    image: ghcr.io/stebzdev/dotnet-api-starter-keycloak:${STARTER_VERSION:-latest}
     command: start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
@@ -47,7 +47,7 @@ services:
       - starter-keycloak-data:/opt/keycloak/data
 
   starter-migrations:
-    image: ghcr.io/stebzdev/dotnet-api-starter-migrations:latest
+    image: ghcr.io/stebzdev/dotnet-api-starter-migrations:${STARTER_VERSION:-latest}
     environment:
       ConnectionStrings__StarterDb: "Host=postgres;Port=5432;Database=Starter;Username=postgres;Password=postgres"
     depends_on:
@@ -55,7 +55,7 @@ services:
         condition: service_healthy
 
   starter-api:
-    image: ghcr.io/stebzdev/dotnet-api-starter-api:latest
+    image: ghcr.io/stebzdev/dotnet-api-starter-api:${STARTER_VERSION:-latest}
     ports:
       - "127.0.0.1:8081:8080"
     environment:
@@ -72,6 +72,7 @@ services:
 
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://seq:5341/ingest/otlp"
       OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+      OTEL_SERVICE_NAME: "starter-api"
 
     depends_on:
       starter-migrations:

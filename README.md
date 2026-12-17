@@ -2,9 +2,9 @@
 
 > The `SampleItem` feature is intentionally included as an end-to-end reference and can be removed when starting a real project.
 
-A reusable, production-oriented starter project for building modern .NET APIs.
+A reusable, production-oriented starter project for building modern .NET 11 APIs.
 
-The project provides a ready-to-use foundation based on .NET, Clean Architecture and Vertical Slice Architecture, with authentication, persistence, caching, observability, automated testing and containerized local development already configured.
+The project provides a ready-to-use foundation based on .NET 11, Clean Architecture and Vertical Slice Architecture, with authentication, persistence, caching, observability, automated testing and containerized local development already configured.
 
 It is intended to reduce the amount of infrastructure and cross-cutting setup required when starting a new backend project.
 
@@ -29,7 +29,7 @@ The starter aims to provide a practical foundation for .NET backend applications
 - Distributed tracing
 - Runtime and HTTP metrics
 - Seq integration
-- .NET Aspire local orchestration
+- Aspire 17 local orchestration
 - Docker Compose support
 - Automated unit, integration and architecture tests
 - Testcontainers and Respawn
@@ -213,7 +213,8 @@ The API, migrations and Keycloak images all use the same selected version.
 The infrastructure images (PostgreSQL, Redis and Seq) continue to use the
 tags defined in the Compose file.
 
-The example assumes that version `1.0.0` has been published successfully.
+Release `v1.0.0` is the published .NET 10 baseline. To run a newer release,
+select its published version instead and use the Compose file from that tag.
 
 ### 2. Access the application
 
@@ -577,7 +578,15 @@ Seq is useful for searching structured properties and correlating application ev
 
 ## .NET Aspire
 
-`Starter.AppHost` orchestrates the local development environment.
+`Starter.AppHost` uses Aspire 17 to orchestrate the local development
+environment. It is an SDK-style .NET project based on `Microsoft.NET.Sdk`
+with explicit `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` package
+references.
+
+.NET project resources and the EF Core migrations project are registered
+by project path rather than through generated project resource types.
+The Aspire CLI bundle provides the Dashboard and Developer Control Plane (DCP)
+used for local orchestration.
 
 It coordinates:
 
@@ -762,7 +771,14 @@ Docker image build
 GitHub Container Registry
 ```
 
-Container image publication only happens after the build, tests and SonarQube Quality Gate succeed.
+The CI workflow restores, builds and tests the solution using the .NET 11 SDK.
+It also builds the API and migrations container images using the .NET 11
+base images.
+
+Container image publication only happens after the build, tests and SonarQube Quality Gate succeed, and only on pushes to `main`. Pull request runs verify the changes and build the images without publishing them.
+
+SonarQube Cloud reports pull request analysis separately from the analysis of
+the `main` branch.
 
 Compiler warnings are treated as errors.
 
@@ -819,22 +835,31 @@ not be overwritten after publication.
 
 ### Publishing a new release
 
-1. Commit and push the changes to `main`.
+1. Merge the changes into `main` (or commit and push directly to `main`).
 2. Verify that CI has completed successfully for the commit to be released,
    including publication of all three Docker images.
-3. Create and push an annotated Git tag for that commit (assuming the local
-   checkout is on the verified commit):
+3. Synchronize the local checkout with `main` and verify the full commit SHA:
 
    ```bash
-   git tag -a v1.0.0 -m "Release v1.0.0"
-   git push origin v1.0.0
+   git switch main
+   git pull --ff-only
+   git rev-parse HEAD
    ```
 
-4. Verify that the `release.yml` workflow completes successfully.
-5. Create a GitHub Release from the existing Git tag and publish the release
+4. Confirm that the SHA matches the successful CI run, then create and push
+   a new annotated Git tag. Replace `vX.Y.Z` with the intended, unused release
+   version:
+
+   ```bash
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+5. Verify that the `release.yml` workflow completes successfully.
+6. Create a GitHub Release from the existing Git tag and publish the release
    notes.
-6. Verify that the versioned images can be started using Docker Compose with
-   `STARTER_VERSION=1.0.0`.
+7. Verify that the versioned images can be started using Docker Compose with
+   `STARTER_VERSION=X.Y.Z`, using the actual version without the `v` prefix.
 
 The Git tag triggers the Docker image release workflow but does not create a
 GitHub Release automatically. The GitHub Release is published separately
@@ -903,13 +928,13 @@ environment settings and complements the build-time quality rules defined in
 
 The starter currently uses:
 
-- .NET 10
-- ASP.NET Core Minimal APIs
-- Entity Framework Core
+- .NET 11
+- ASP.NET Core Minimal APIs (.NET 11)
+- Entity Framework Core 11
 - PostgreSQL
 - HybridCache
 - Redis
-- .NET Aspire
+- Aspire 17
 - Keycloak
 - OAuth 2.0
 - OpenID Connect
@@ -933,13 +958,50 @@ The starter currently uses:
 
 ## Running with .NET Aspire
 
-Start the complete local environment through the AppHost:
+### Prerequisites
+
+These prerequisites apply when running the application from the source code:
+
+- .NET 11 SDK
+- Docker running locally (for example, Docker Desktop)
+- A compatible Aspire 17 CLI for explicit CLI or IDE-based orchestration
+- An optional IDE or code editor that supports .NET 11
+
+Verify the installed SDK and Aspire CLI:
+
+```bash
+dotnet --version
+aspire --version
+```
+
+See the [Aspire CLI installation guide](https://aspire.dev/get-started/install-cli/)
+for installation options. On Windows, the CLI can also be installed using
+WinGet from a non-elevated terminal:
+
+```powershell
+winget install --id Microsoft.Aspire --exact
+```
+
+If using Visual Studio, restart the IDE after installing the CLI and rebuild
+the solution so the AppHost can resolve the orchestration binaries.
+
+### Start the local environment
+
+From the repository root, start the AppHost:
 
 ```bash
 dotnet run --project src/Starter.AppHost
 ```
 
-Aspire will start the required local resources and expose the Aspire Dashboard.
+Aspire will start the required local resources, apply the database migrations
+and expose the Aspire Dashboard.
+
+Alternatively, set `Starter.AppHost` as the startup project in a compatible
+IDE and run it from there.
+
+If you only want to try the published images, follow the
+[Quick start with Docker Compose](#quick-start-with-docker-compose) instead.
+The .NET SDK and Aspire CLI are not required for that approach.
 
 ## Using the starter for a new project
 
@@ -971,7 +1033,7 @@ The starter follows a few deliberate principles:
 
 ## Project status
 
-The starter currently provides a complete baseline for developing a modern .NET backend application.
+The starter currently provides a complete baseline for developing a modern .NET 11 backend application with Aspire 17.
 
 It includes persistence, caching, authentication, authorization, observability, testing, CI and local/containerized orchestration.
 

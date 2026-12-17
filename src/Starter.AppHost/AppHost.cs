@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Hosting;
-using Projects;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -9,9 +8,9 @@ var postgres = builder.AddPostgres("postgres", password: postgresPassword)
     .WithDataVolume()
     .WithPgAdmin();
 
-var StarterDb = postgres.AddDatabase("StarterDb", "Starter");
+var starterDb = postgres.AddDatabase("StarterDb", "Starter");
 
-var keyclock = builder.AddKeycloak("keycloak", port: 8080)
+var keycloak = builder.AddKeycloak("keycloak", port: 8080)
     .WithImage("keycloak/keycloak")
     .WithImageRegistry("quay.io")
     .WithImageTag("26.8.0")
@@ -26,13 +25,13 @@ var seq = builder.AddSeq("seq")
     .WithLifetime(ContainerLifetime.Persistent)
     .WithEnvironment("ACCEPT_EULA", "Y");
 
-var api = builder.AddProject<Starter_Api>("api")
-    .WithReference(StarterDb)
-    .WithReference(keyclock)
+var api = builder.AddDotnetProject("api", "../Starter.Api/Starter.Api.csproj")
+    .WithReference(starterDb)
+    .WithReference(keycloak)
     .WithReference(redis)
     .WithReference(seq)
-    .WaitFor(StarterDb)
-    .WaitFor(keyclock)
+    .WaitFor(starterDb)
+    .WaitFor(keycloak)
     .WaitFor(redis)
     .WaitFor(seq);
 
@@ -43,12 +42,11 @@ if (builder.Environment.IsDevelopment())
 }
 
 var migrations = api.AddEFMigrations("Starter-migrations")
-    .WithMigrationsProject<Starter_Application>()
-    .WithReference(StarterDb)
-    .WaitFor(StarterDb)
+    .WithMigrationsProject("../Starter.Application/Starter.Application.csproj")
+    .WithReference(starterDb)
+    .WaitFor(starterDb)
     .RunDatabaseUpdateOnStart();
 
 api.WaitForCompletion(migrations);
-
 
 await builder.Build().RunAsync();

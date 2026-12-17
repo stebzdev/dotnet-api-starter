@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0
+FROM mcr.microsoft.com/dotnet/sdk:11.0
 
 WORKDIR /src
 
@@ -12,7 +12,7 @@ COPY ["src/Starter.Infrastructure/Starter.Infrastructure.csproj", "src/Starter.I
 COPY ["src/Starter.ServiceDefaults/Starter.ServiceDefaults.csproj", "src/Starter.ServiceDefaults/"]
 
 RUN dotnet restore "src/Starter.Api/Starter.Api.csproj" \
-    && dotnet tool install --global dotnet-ef --version 10.0.11
+    && dotnet tool install --global dotnet-ef --version 11.0.1
 
 COPY . .
 

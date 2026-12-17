@@ -19,8 +19,4 @@
     <InternalsVisibleTo Include="Finaura.Architecture.Tests" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-  </PropertyGroup>
-
 </Project>
